@@ -3,19 +3,18 @@
 #include "easypicker_sim.h"
 #include "../assets/icons/icons.h"
 
+namespace EASY_PICKER
+{
+    class Ui;
+}
+
 namespace MOONCAKE::APPS
 {
     class AppEasyPickerBle : public mooncake::AppAbility
     {
     private:
-        struct TouchState_t
-        {
-            bool wasPressed = false;
-            bool insideExit = false;
-        };
-
         EASY_PICKER::Sim sim_;
-        TouchState_t touchState;
+        EASY_PICKER::Ui* ui_ = nullptr;
         uint32_t bootMs_ = 0;
         uint32_t lastRenderMs_ = 0;
         uint32_t lastImuMs_ = 0;
@@ -35,13 +34,11 @@ namespace MOONCAKE::APPS
         std::string macStr_;
 
         void setupIdentity();
-        void handleTouch();
-        bool isInsideExit(int16_t x, int16_t y) const;
         void pollBle(uint32_t now);
         void pumpTelemetry(uint32_t now);
         void feedImu(uint32_t now);
         void sendReplyLine(const std::string& line);
-        void render();
+        void updateUi();
 
     public:
         void onCreate() override;

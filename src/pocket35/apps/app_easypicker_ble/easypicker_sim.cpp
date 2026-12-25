@@ -116,6 +116,7 @@ namespace EASY_PICKER
         config_ = config;
         if (config_.pin.empty()) config_.pin = kDefaultPin;
         node_ = config_.node;
+        imuPresent_ = config_.imuPresent;
 
         bootMs_ = nowMs;
         uptimeMs_ = 0;

@@ -69,6 +69,16 @@ namespace EASY_PICKER
         float busV() const { return busV_; }
         float tempC() const { return tempC_; }
         int streamHz() const { return streamHz_; }
+        bool imuPresent() const { return imuPresent_; }
+        float roll() const { return roll_; }
+        float pitch() const { return pitch_; }
+        float yaw() const { return yaw_; }
+        float gyroX() const { return gx_; }
+        float gyroY() const { return gy_; }
+        float gyroZ() const { return gz_; }
+        float accelX() const { return accX_; }
+        float accelY() const { return accY_; }
+        float accelZ() const { return accZ_; }
         int ledMode(uint32_t nowMs) const { return ledModeAt(nowMs); }
         int ledReason() const;
         uint32_t uptimeMs() const { return uptimeMs_; }
@@ -121,6 +131,7 @@ namespace EASY_PICKER
         int ledOff_ = 0;
         int ledRev_ = 0;
         int streamHz_ = 20;
+        bool imuPresent_ = true;
 
         // 标定
         bool travelCalibrated_ = false;

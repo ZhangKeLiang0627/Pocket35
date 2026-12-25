@@ -5,8 +5,8 @@
 #include <cstring>
 
 #include "easypicker_ble.h"
+#include "easypicker_ui.h"
 #include "hal/hal.h"
-#include "apps/assets/fonts/fonts.h"
 #include "apps/assets/theme/theme.h"
 
 #ifdef ESP_PLATFORM
@@ -18,43 +18,17 @@ using namespace EASY_PICKER;
 
 namespace
 {
-    constexpr uint32_t kColorBackground = 0x101216;
-    constexpr uint32_t kColorHeader = 0x1B1F27;
     constexpr uint32_t kColorText = 0xF2F4F8;
     constexpr uint32_t kColorMuted = 0x8A8F98;
-    constexpr uint32_t kColorPanel = 0x181C23;
-    constexpr uint32_t kColorLine = 0x262B36;
     constexpr uint32_t kColorAmber = 0xF59E0B;
     constexpr uint32_t kColorGreen = 0x35C759;
     constexpr uint32_t kColorBlue = 0x3D9BFF;
     constexpr uint32_t kColorOrange = 0xFF8C24;
     constexpr uint32_t kColorRed = 0xFF453A;
 
-    constexpr int kHeaderHeight = 36;
-
-    constexpr int kPinX = 14, kPinY = 46, kPinW = 244, kPinH = 120;
-    constexpr int kDevX = 268, kDevY = 46, kDevW = 198, kDevH = 120;
-
-    constexpr int kStatY = 176, kStatW = 144, kStatH = 60, kStatGap = 10;
-    constexpr int kStatX[3] = {14, 14 + kStatW + kStatGap, 14 + 2 * (kStatW + kStatGap)};
-
-    constexpr int kExitTop = 266;
-    constexpr int kExitHeight = 42;
-    constexpr int kExitWidth = 200;
-    constexpr int kExitLeft = (480 - kExitWidth) / 2;
-
     constexpr int kLedFrameLen = 5 + kLedCount * 3;
 
-    std::string fitText(lgfx::LGFX_Sprite* canvas, const std::string& text, int maxWidth)
-    {
-        if (canvas->textWidth(text.c_str()) <= maxWidth) return text;
-        std::string out = text;
-        while (out.size() > 1 && canvas->textWidth((out + "…").c_str()) > maxWidth)
-        {
-            out.pop_back();
-        }
-        return out + "…";
-    }
+    const char* kObjectNames[4] = {"moving", "contactOpen", "contactClose", "atTarget"};
 
     uint32_t stateColor(int state, int block)
     {
@@ -99,7 +73,8 @@ void AppEasyPickerBle::setupIdentity()
 
 void AppEasyPickerBle::onOpen()
 {
-    touchState = TouchState_t();
+    HAL::LvglHideCanvas();
+
     bootMs_ = HAL::Millis();
     lastRenderMs_ = 0;
     lastImuMs_ = 0;
@@ -119,18 +94,19 @@ void AppEasyPickerBle::onOpen()
     cfg.imuPresent = HAL::GetImuData().present;
     sim_.begin(cfg, bootMs_);
 
+    ui_ = new Ui();
+    ui_->create(lv_screen_active(), [this]() { close(); });
+
     const std::string info = "name=" + advName_ + " mac=" + macStr_;
     bleStarted_ = BlePeripheral::instance().start(advName_, info);
 
-    render();
-    HAL::CanvasUpdate();
+    updateUi();
 }
 
 void AppEasyPickerBle::onRunning()
 {
     const uint32_t now = HAL::Millis();
 
-    handleTouch();
     pollBle(now);
     feedImu(now);
     pumpTelemetry(now);
@@ -139,8 +115,7 @@ void AppEasyPickerBle::onRunning()
     {
         lastRenderMs_ = now;
         dirty_ = false;
-        render();
-        HAL::CanvasUpdate();
+        updateUi();
     }
 }
 
@@ -151,31 +126,14 @@ void AppEasyPickerBle::onClose()
     BlePeripheral::instance().stop();
     sim_.onBleDisconnected(HAL::Millis());
     bleStarted_ = false;
-}
 
-bool AppEasyPickerBle::isInsideExit(int16_t x, int16_t y) const
-{
-    return x >= kExitLeft && x <= kExitLeft + kExitWidth && y >= kExitTop && y <= kExitTop + kExitHeight;
-}
-
-void AppEasyPickerBle::handleTouch()
-{
-    auto& touch = HAL::GetTouchPoint();
-
-    if (touch.isPressed && !touchState.wasPressed)
+    if (ui_ != nullptr)
     {
-        touchState.insideExit = isInsideExit(touch.x, touch.y);
+        ui_->destroy();
+        delete ui_;
+        ui_ = nullptr;
     }
-    else if (!touch.isPressed && touchState.wasPressed)
-    {
-        if (touchState.insideExit && isInsideExit(touch.x, touch.y))
-        {
-            close();
-        }
-        touchState.insideExit = false;
-    }
-
-    touchState.wasPressed = touch.isPressed;
+    HAL::LvglShowCanvas();
 }
 
 void AppEasyPickerBle::sendReplyLine(const std::string& line)
@@ -299,143 +257,67 @@ void AppEasyPickerBle::pumpTelemetry(uint32_t now)
     }
 }
 
-void AppEasyPickerBle::render()
+void AppEasyPickerBle::updateUi()
 {
-    auto* canvas = HAL::GetCanvas();
+    if (ui_ == nullptr) return;
+
     auto& ble = BlePeripheral::instance();
+    UiModel m;
+    char buf[128];
 
-    canvas->fillScreen(kColorBackground);
-    canvas->fillRect(0, 0, canvas->width(), kHeaderHeight, kColorHeader);
+    m.bleStarted = bleStarted_;
+    m.connected = ble.isConnected();
+    m.pin = sim_.config().pin;
+    m.deviceName = advName_;
+    m.mac = macStr_;
+    std::snprintf(buf, sizeof(buf), "MTU %u  •  %d Hz", static_cast<unsigned>(ble.mtu()), sim_.streamHz());
+    m.linkInfo = buf;
+    m.locked = sim_.locked();
 
-    // ---- header ----
-    canvas->setTextSize(1);
-    canvas->setFont(&fonts::DejaVu18);
-    canvas->setTextDatum(middle_left);
-    canvas->setTextColor(kColorAmber, kColorHeader);
-    canvas->drawString("EASY PICKER", 16, kHeaderHeight / 2);
-
-    canvas->setTextDatum(middle_right);
-    if (!bleStarted_)
+    m.stateText = sim_.stateName();
+    m.stateColor = stateColor(sim_.state(), sim_.blockReason());
+    if (sim_.blockReason() != 0)
     {
-        canvas->setTextColor(kColorMuted, kColorHeader);
-        canvas->drawString("BLE OFF", canvas->width() - 16, kHeaderHeight / 2);
-    }
-    else if (ble.isConnected())
-    {
-        canvas->setTextColor(kColorGreen, kColorHeader);
-        canvas->drawString("CONNECTED", canvas->width() - 16, kHeaderHeight / 2);
+        m.stateSub = std::string("BLOCK: ") + sim_.blockName();
+        m.stateSubWarn = true;
     }
     else
     {
-        canvas->setTextColor(kColorAmber, kColorHeader);
-        canvas->drawString("ADVERTISING", canvas->width() - 16, kHeaderHeight / 2);
+        const int obj = sim_.object();
+        if (obj >= 0 && obj < 4)
+        {
+            m.stateSub = kObjectNames[obj];
+        }
+        else
+        {
+            std::snprintf(buf, sizeof(buf), "object %d", obj);
+            m.stateSub = buf;
+        }
+        m.stateSubWarn = false;
     }
 
-    // ---- PIN panel ----
-    canvas->fillSmoothRoundRect(kPinX, kPinY, kPinW, kPinH, 14, kColorPanel);
-    canvas->setFont(&fonts::DejaVu12);
-    canvas->setTextDatum(middle_left);
-    canvas->setTextColor(kColorMuted, kColorPanel);
-    canvas->drawString("BLE PIN", kPinX + 16, kPinY + 18);
+    std::snprintf(buf, sizeof(buf), "%.1f %%", sim_.opening());
+    m.openingText = buf;
+    std::snprintf(buf, sizeof(buf), "%.2f N", sim_.forceN());
+    m.forceText = buf;
 
-    canvas->setFont(&fonts::DejaVu40);
-    canvas->setTextDatum(middle_center);
-    canvas->setTextColor(kColorText, kColorPanel);
-    canvas->drawString(sim_.config().pin.c_str(), kPinX + kPinW / 2, kPinY + 60);
+    std::snprintf(buf, sizeof(buf), "%.3f A", sim_.currentA());
+    m.currentText = buf;
+    m.currentColor = sim_.currentA() >= 1.0f ? kColorRed : kColorText;
+    std::snprintf(buf, sizeof(buf), "%.1f °C  •  %.1f V", sim_.tempC(), sim_.busV());
+    m.envText = buf;
 
-    canvas->setFont(&fonts::DejaVu12);
-    canvas->setTextColor(kColorMuted, kColorPanel);
-    canvas->drawString("Unlock in EasyPicker Twin", kPinX + kPinW / 2, kPinY + 100);
+    std::snprintf(buf, sizeof(buf), "ROLL %.1f°   PITCH %.1f°   YAW %.1f°",
+                  sim_.roll(), sim_.pitch(), sim_.yaw());
+    m.imuLine = buf;
+    if (!sim_.imuPresent()) m.imuLine += "   (no sensor)";
+    std::snprintf(buf, sizeof(buf), "gyro %.1f / %.1f / %.1f °/s   acc %.1f / %.1f / %.1f m/s2",
+                  sim_.gyroX(), sim_.gyroY(), sim_.gyroZ(), sim_.accelX(), sim_.accelY(), sim_.accelZ());
+    m.imuLine2 = buf;
 
-    // ---- Device panel ----
-    canvas->fillSmoothRoundRect(kDevX, kDevY, kDevW, kDevH, 14, kColorPanel);
-    canvas->setFont(&fonts::DejaVu12);
-    canvas->setTextDatum(middle_left);
-    canvas->setTextColor(kColorMuted, kColorPanel);
-    canvas->drawString("DEVICE", kDevX + 14, kDevY + 18);
-
-    canvas->setFont(&fonts::DejaVu18);
-    canvas->setTextColor(kColorText, kColorPanel);
-    canvas->drawString(fitText(canvas, advName_, kDevW - 28).c_str(), kDevX + 14, kDevY + 42);
-
-    canvas->setFont(&fonts::DejaVu12);
-    canvas->setTextColor(kColorMuted, kColorPanel);
-    canvas->drawString(macStr_.c_str(), kDevX + 14, kDevY + 64);
-
-    char buffer[48];
-    std::snprintf(buffer, sizeof(buffer), "MTU %u  %d Hz", static_cast<unsigned>(ble.mtu()), sim_.streamHz());
-    canvas->drawString(buffer, kDevX + 14, kDevY + 84);
-
-    canvas->setTextColor(sim_.locked() ? kColorAmber : kColorGreen, kColorPanel);
-    canvas->drawString(sim_.locked() ? "LOCKED" : "UNLOCKED", kDevX + 14, kDevY + 104);
-
-    // ---- stat boxes ----
-    const uint32_t boxBg = kColorPanel;
-    struct StatBox
-    {
-        const char* label;
-        std::string value;
-        std::string sub;
-        uint32_t color;
-    };
-    char blockBuf[40];
-    blockBuf[0] = '\0';
-    if (sim_.blockReason() != 0)
-    {
-        std::snprintf(blockBuf, sizeof(blockBuf), "BLOCK: %s", sim_.blockName());
-    }
-    StatBox boxes[3];
-    boxes[0] = {"STATE", sim_.stateName(), blockBuf, stateColor(sim_.state(), sim_.blockReason())};
-    boxes[1] = {"OPENING", [&]() {
-                    char b[24];
-                    std::snprintf(b, sizeof(b), "%.1f %%", sim_.opening());
-                    return std::string(b);
-                }(), [&]() {
-                    char b[24];
-                    std::snprintf(b, sizeof(b), "%.2f N", sim_.forceN());
-                    return std::string(b);
-                }(), kColorText};
-    boxes[2] = {"CURRENT", [&]() {
-                    char b[24];
-                    std::snprintf(b, sizeof(b), "%.3f A", sim_.currentA());
-                    return std::string(b);
-                }(), [&]() {
-                    char b[24];
-                    std::snprintf(b, sizeof(b), "%.1f C  %.1f V", sim_.tempC(), sim_.busV());
-                    return std::string(b);
-                }(), sim_.currentA() >= 1.0f ? kColorRed : kColorText};
-
-    for (int i = 0; i < 3; i++)
-    {
-        const int x = kStatX[i];
-        canvas->fillSmoothRoundRect(x, kStatY, kStatW, kStatH, 12, boxBg);
-        canvas->setFont(&fonts::DejaVu12);
-        canvas->setTextDatum(middle_left);
-        canvas->setTextColor(kColorMuted, boxBg);
-        canvas->drawString(boxes[i].label, x + 12, kStatY + 13);
-
-        canvas->setFont(&fonts::DejaVu18);
-        canvas->setTextColor(boxes[i].color, boxBg);
-        canvas->drawString(fitText(canvas, boxes[i].value, kStatW - 20).c_str(), x + 12, kStatY + 31);
-
-        canvas->setFont(&fonts::DejaVu12);
-        canvas->setTextColor(boxes[i].sub.empty() ? kColorMuted : kColorAmber, boxBg);
-        canvas->drawString(fitText(canvas, boxes[i].sub, kStatW - 20).c_str(), x + 12, kStatY + 49);
-    }
-
-    // ---- last command / reply ----
-    canvas->setFont(&fonts::DejaVu12);
-    canvas->setTextDatum(middle_left);
-    canvas->fillRect(14, 240, 452, 20, kColorBackground);
-    canvas->setTextColor(kColorMuted, kColorBackground);
     std::string log = lastCmd_.empty() ? std::string("waiting for EasyPicker Twin ...") : ("> " + lastCmd_);
-    if (!lastReply_.empty()) log += "   -   " + lastReply_;
-    canvas->drawString(fitText(canvas, log, 452).c_str(), 16, 250);
+    if (!lastReply_.empty()) log += "   ->   " + lastReply_;
+    m.logText = log;
 
-    // ---- exit button ----
-    canvas->fillSmoothRoundRect(kExitLeft, kExitTop, kExitWidth, kExitHeight, 12, THEME::kAppEasyPickerTheme);
-    canvas->setFont(&fonts::DejaVu18);
-    canvas->setTextDatum(middle_center);
-    canvas->setTextColor(0x1B1206, THEME::kAppEasyPickerTheme);
-    canvas->drawString("EXIT", kExitLeft + kExitWidth / 2, kExitTop + kExitHeight / 2);
+    ui_->update(m);
 }
