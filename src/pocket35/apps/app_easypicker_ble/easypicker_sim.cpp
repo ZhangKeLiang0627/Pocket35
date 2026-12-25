@@ -543,7 +543,7 @@ namespace EASY_PICKER
         // gotoPos / release
         float iq = (m == Motion::release) ? -std::fabs(motionIq_) : 0.02f;
         opening_ = motionTo_;
-        currentA_ = iq;
+        currentA_ = 0.0f; // 到位后驱动电流回零
         state_ = 1;
         object_ = 3;
         completePending(fmt("ok pos %.2f %.3f %.2f", opening_, iq, 0.0f));
