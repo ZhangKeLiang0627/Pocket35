@@ -12,6 +12,7 @@
 #include "app_fft/app_fft.h"
 #include "app_watch_face/app_watch_face.h"
 #include "app_template/app_template.h"
+#include "app_easypicker_ble/app_easypicker_ble.h"
 
 namespace POCKET35_APPS
 {
@@ -29,6 +30,7 @@ namespace POCKET35_APPS
         int fft = -1;
         int watchFace = -1;
         int appTemplate = -1;
+        int easyPickerBle = -1;
     };
 
     inline AppIDs_t installApps(mooncake::Mooncake& mooncake)
@@ -47,6 +49,7 @@ namespace POCKET35_APPS
         ids.fft = mooncake.installApp(std::make_unique<MOONCAKE::APPS::AppFft>());
         ids.watchFace = mooncake.installApp(std::make_unique<MOONCAKE::APPS::AppWatchFace>());
         ids.appTemplate = mooncake.installApp(std::make_unique<MOONCAKE::APPS::AppTemplate>());
+        ids.easyPickerBle = mooncake.installApp(std::make_unique<MOONCAKE::APPS::AppEasyPickerBle>());
 
         return ids;
     }

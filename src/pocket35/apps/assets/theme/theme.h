@@ -19,4 +19,5 @@ namespace THEME
     inline constexpr uint32_t kAppLuckyWheelTheme = 0xF4CA63;
     inline constexpr uint32_t kAppFftTheme = 0x9B6BE8;
     inline constexpr uint32_t kAppWatchFaceTheme = 0xF26419;
+    inline constexpr uint32_t kAppEasyPickerTheme = 0xF59E0B;
 } // namespace THEME

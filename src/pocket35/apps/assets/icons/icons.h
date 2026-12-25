@@ -10,3 +10,4 @@
 #include "icon_app_lucky_wheel.hpp"
 #include "icon_app_fft.hpp"
 #include "icon_app_watch_face.hpp"
+#include "icon_app_easypicker_ble.hpp"
